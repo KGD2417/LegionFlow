@@ -1,0 +1,41 @@
+name: Release
+
+# Pushing a tag like v1.2.3 builds the app from source, runs the tests and publishes a GitHub release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run unit tests
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $dir = "LegionFlow-$tag"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item bin/LegionFlow.exe, README.md, LICENSE, CHANGELOG.md $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir-windows.zip"
+          $lines = foreach ($f in @('bin/LegionFlow.exe', "$dir-windows.zip")) {
+            '{0}  {1}' -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf)
+          }
+          $lines | Out-File SHA256SUMS.txt -Encoding ascii
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          gh release create $tag "LegionFlow-$tag-windows.zip" bin/LegionFlow.exe SHA256SUMS.txt `
+            --title "LegionFlow $tag" --notes-file docs/release-notes.md
